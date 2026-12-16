@@ -5,11 +5,11 @@ jobs:
     name: Test
     runs-on: ubuntu-latest
     container:
-      image: golang:1.27-trixie
+      image: mirror.gcr.io/library/golang:1.27-trixie
 
     services:
       postgres:
-        image: postgres:18-alpine
+        image: mirror.gcr.io/library/postgres:18-alpine
         env:
           POSTGRES_DB: clover_test
           POSTGRES_USER: clover_test
