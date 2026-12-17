@@ -114,12 +114,22 @@ func TestEndpoints(t *testing.T) {
 		{"/vi/admin", http.MethodPost, url.Values{"config": []string{testConfig}}, true, 200, "configuration saved"},
 		{"/vi/admin", http.MethodPost, url.Values{"config": []string{"[]"}}, true, 200, "configuration saved"},
 		{"/foo", http.MethodGet, nil, false, 404, "not found"},
+		{"/", http.MethodPost, nil, false, 405, "method not allowed"},
 	}
 
 	for i, tc := range tcs {
 		err := makeTestRequest(tc.path, tc.method, tc.body, tc.authenticate, tc.responseCode, tc.responseText)
 		assert.NoErrorf(t, err, "test %d: error making request", i)
 	}
+}
+
+func TestStartFailsIfCantListen(t *testing.T) {
+	s := setUpTest(t)
+	defer s.Stop()
+
+	// our port is already taken by the running server
+	s2 := NewServer(s.rt, http.Dir("static"))
+	assert.ErrorContains(t, s2.Start(), "address already in use")
 }
 
 func TestMapping(t *testing.T) {

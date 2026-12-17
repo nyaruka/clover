@@ -139,6 +139,12 @@ func UpdateInterchangeConfig(ctx context.Context, db *sqlx.DB, interchanges []*I
 		if err != nil {
 			return err
 		}
+
+		// remove mappings to channels that have moved to another interchange, so they can't revive if it moves back
+		_, err = tx.ExecContext(ctx, `DELETE FROM urn_mappings u USING channels c WHERE u.channel_uuid = c.uuid AND u.interchange_uuid != c.interchange_uuid`)
+		if err != nil {
+			return err
+		}
 	}
 
 	// if we saved correctly clear out our cache
@@ -259,7 +265,7 @@ func SetChannelForURN(ctx context.Context, db *sqlx.DB, interchange *Interchange
 const getURNMappingSQL = `
 SELECT c.uuid as uuid, c.name as name, c.interchange_uuid as interchange_uuid, c.url as url, c.keywords as keywords
 FROM urn_mappings u, channels c
-WHERE u.interchange_uuid = $1 AND u.urn = $2 AND u.channel_uuid = c.uuid
+WHERE u.interchange_uuid = $1 AND u.urn = $2 AND u.channel_uuid = c.uuid AND c.interchange_uuid = u.interchange_uuid
 `
 
 // GetChannelForURN returns the channel that is associated with the passed in URN, if any

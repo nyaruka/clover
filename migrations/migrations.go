@@ -199,8 +199,11 @@ func Migrate(ctx context.Context, db *sqlx.DB) error {
 
 	slog.Info("database at migration", "version", version)
 
-	if version > migrations[len(migrations)-1].version {
-		slog.Error(fmt.Sprintf("db version: %d is greater than max migration: %d", version, migrations[len(migrations)-1].version))
+	// a database migrated by a newer release (e.g. after a rollback) has nothing for us to apply
+	latest := migrations[len(migrations)-1].version
+	if version > latest {
+		slog.Error("db version is greater than max migration", "version", version, "max", latest)
+		return nil
 	}
 
 	for _, mig := range migrations[version:] {
