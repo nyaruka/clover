@@ -480,6 +480,40 @@ func TestMappings(t *testing.T) {
 	}
 }
 
+func TestMappingToMovedChannel(t *testing.T) {
+	db := setUp(t)
+	ctx := context.Background()
+
+	config := func(channelInterchange int) []*Interchange {
+		interchanges := []*Interchange{
+			{UUID: "5fb66333-7f8c-47aa-9aa5-bfee37b79b22", Name: "One", Country: "NE", Scheme: "tel", Channels: []Channel{
+				{UUID: "557d3353-6b89-441a-aee5-8c398fd7a61f", Name: "1A", URL: "https://foo"},
+			}},
+			{UUID: "afc2532c-1565-4016-a83e-fc6bc1ac3550", Name: "Two", Country: "NE", Scheme: "tel", Channels: []Channel{
+				{UUID: "7331140b-2be0-4855-92e1-fd06ca456364", Name: "2A", URL: "https://foo"},
+			}},
+		}
+		moved := Channel{UUID: "557d3353-6b89-441a-aee5-8c398fd7a62f", Name: "Moving", URL: "https://foo"}
+		interchanges[channelInterchange].Channels = append(interchanges[channelInterchange].Channels, moved)
+		return interchanges
+	}
+
+	assert.NoError(t, UpdateInterchangeConfig(ctx, db, config(0)))
+	i1, err := GetInterchange(ctx, db, "5fb66333-7f8c-47aa-9aa5-bfee37b79b22")
+	assert.NoError(t, err)
+	assert.NoError(t, SetChannelForURN(ctx, db, i1, &i1.Channels[1], "tel:+2065551212"))
+
+	// move the mapped channel to the other interchange
+	assert.NoError(t, UpdateInterchangeConfig(ctx, db, config(1)))
+	i1, err = GetInterchange(ctx, db, "5fb66333-7f8c-47aa-9aa5-bfee37b79b22")
+	assert.NoError(t, err)
+
+	// the old mapping no longer routes the first interchange's URN to the other interchange's channel
+	channel, err := GetChannelForURN(ctx, db, i1, "tel:+2065551212")
+	assert.NoError(t, err)
+	assert.Nil(t, channel)
+}
+
 func TestTablesHavePrimaryKeys(t *testing.T) {
 	db := setUp(t)
 

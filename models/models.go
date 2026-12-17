@@ -259,7 +259,7 @@ func SetChannelForURN(ctx context.Context, db *sqlx.DB, interchange *Interchange
 const getURNMappingSQL = `
 SELECT c.uuid as uuid, c.name as name, c.interchange_uuid as interchange_uuid, c.url as url, c.keywords as keywords
 FROM urn_mappings u, channels c
-WHERE u.interchange_uuid = $1 AND u.urn = $2 AND u.channel_uuid = c.uuid
+WHERE u.interchange_uuid = $1 AND u.urn = $2 AND u.channel_uuid = c.uuid AND c.interchange_uuid = u.interchange_uuid
 `
 
 // GetChannelForURN returns the channel that is associated with the passed in URN, if any
