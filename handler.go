@@ -157,10 +157,9 @@ func forwardRequest(ctx context.Context, w http.ResponseWriter, r *http.Request,
 
 	log.Info("request forwarded", "status_code", resp.StatusCode)
 
-	// we respond in the same way our downstream server did, though the body may since have been decompressed
+	// we respond in the same way our downstream server did, letting our own writer set the length of the body
 	copyHeaders(w.Header(), resp.Header)
 	w.Header().Del("Content-Length")
-	w.Header().Del("Content-Encoding")
 	w.WriteHeader(resp.StatusCode)
 	_, err = w.Write(respBody)
 

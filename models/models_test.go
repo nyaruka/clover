@@ -512,6 +512,14 @@ func TestMappingToMovedChannel(t *testing.T) {
 	channel, err := GetChannelForURN(ctx, db, i1, "tel:+2065551212")
 	assert.NoError(t, err)
 	assert.Nil(t, channel)
+
+	// and doesn't come back when the channel does
+	assert.NoError(t, UpdateInterchangeConfig(ctx, db, config(0)))
+	i1, err = GetInterchange(ctx, db, "5fb66333-7f8c-47aa-9aa5-bfee37b79b22")
+	assert.NoError(t, err)
+	channel, err = GetChannelForURN(ctx, db, i1, "tel:+2065551212")
+	assert.NoError(t, err)
+	assert.Nil(t, channel)
 }
 
 func TestTablesHavePrimaryKeys(t *testing.T) {
