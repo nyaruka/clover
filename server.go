@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -82,12 +83,18 @@ func (s *Server) Start() error {
 		WriteTimeout: 30 * time.Second,
 	}
 
+	// bind before returning so that a failure to listen fails startup
+	listener, err := net.Listen("tcp", s.server.Addr)
+	if err != nil {
+		return fmt.Errorf("error listening on %s: %w", s.server.Addr, err)
+	}
+
 	s.waitGroup.Add(1)
 
 	// and start serving HTTP
 	go func() {
 		defer s.waitGroup.Done()
-		err := s.server.ListenAndServe()
+		err := s.server.Serve(listener)
 		if err != nil && !errors.Is(err, http.ErrServerClosed) {
 			slog.Error("http server error", "error", err)
 		}
@@ -154,7 +161,7 @@ func (s *Server) handle404(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handle405(w http.ResponseWriter, r *http.Request) {
 	slog.Info("invalid method", "url", r.URL.String(), "method", r.Method, "resp_status", "405")
-	err := writeErrorResponse(r.Context(), w, http.StatusNotFound, "method not allowed", fmt.Errorf("method not allowed: %s", r.Method))
+	err := writeErrorResponse(r.Context(), w, http.StatusMethodNotAllowed, "method not allowed", fmt.Errorf("method not allowed: %s", r.Method))
 	if err != nil {
 		slog.Error("error writing error response", "error", err)
 	}
