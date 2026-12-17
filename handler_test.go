@@ -2,6 +2,7 @@ package clover
 
 import (
 	"bytes"
+	"compress/gzip"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 const handlerConfig = `
@@ -129,4 +131,57 @@ func TestHandler(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestForwarding(t *testing.T) {
+	s := setUpTest(t)
+	defer s.Stop()
+
+	var tsReq *http.Request
+	var tsBody []byte
+
+	// a downstream server which gzips its response
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		tsReq = r
+		tsBody, _ = io.ReadAll(r.Body)
+
+		w.Header().Set("Content-Type", "application/x-clover-test")
+		w.Header().Set("X-Downstream", "yes")
+		w.Header().Set("Content-Encoding", "gzip")
+		gz := gzip.NewWriter(w)
+		gz.Write([]byte("handled"))
+		gz.Close()
+	}))
+	defer server.Close()
+
+	config := strings.ReplaceAll(handlerConfig, "https://handler1", server.URL+"/handler1")
+	err := makeTestRequest("/vi/admin", http.MethodPost, url.Values{"config": []string{config}}, true, 200, "configuration saved")
+	assert.NoError(t, err)
+
+	// a JSON body with the sender in the query string, from a client which accepts gzip itself
+	reqBody := `{"text": "hello"}`
+	req, err := http.NewRequest(http.MethodPost, "http://localhost:8060/i/5fb66333-7f8c-47aa-9aa5-bfee37b79b22/receive?sender=2065551299", strings.NewReader(reqBody))
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept-Encoding", "gzip")
+	req.Header.Set("Connection", "X-Hop")
+	req.Header.Set("X-Hop", "1")
+
+	resp, err := (&http.Client{Transport: &http.Transport{DisableCompression: true}}).Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	respBody, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+
+	// body and end-to-end headers are forwarded as received
+	assert.Equal(t, reqBody, string(tsBody))
+	assert.Equal(t, "application/json", tsReq.Header.Get("Content-Type"))
+	assert.Equal(t, "", tsReq.Header.Get("X-Hop"))
+
+	// the response reaches the client decompressed, with the downstream server's headers
+	assert.Equal(t, 200, resp.StatusCode)
+	assert.Equal(t, "handled", string(respBody))
+	assert.Equal(t, "", resp.Header.Get("Content-Encoding"))
+	assert.Equal(t, "application/x-clover-test", resp.Header.Get("Content-Type"))
+	assert.Equal(t, "yes", resp.Header.Get("X-Downstream"))
 }

@@ -29,6 +29,16 @@ func handleInterchange(s *Server, w http.ResponseWriter, r *http.Request) error 
 		return writeErrorResponse(r.Context(), w, http.StatusNotFound, "interchange not found", fmt.Errorf("interchange not found"))
 	}
 
+	// keep the raw body so we forward it as received, whatever its content type
+	body, err := io.ReadAll(io.LimitReader(r.Body, maxBodyBytes+1))
+	if err != nil {
+		return err
+	}
+	if len(body) > maxBodyBytes {
+		return writeErrorResponse(r.Context(), w, http.StatusRequestEntityTooLarge, "request body too large", fmt.Errorf("request body exceeds %d bytes", maxBodyBytes))
+	}
+	r.Body = io.NopCloser(bytes.NewReader(body))
+
 	// get our URN from our incoming message
 	err = r.ParseForm()
 	if err != nil {
@@ -96,10 +106,10 @@ func handleInterchange(s *Server, w http.ResponseWriter, r *http.Request) error 
 		"routing_reason", routingReason,
 	)
 
-	return forwardRequest(r.Context(), w, r, interchange, routedChannel)
+	return forwardRequest(r.Context(), w, r, body, routedChannel)
 }
 
-func forwardRequest(ctx context.Context, w http.ResponseWriter, r *http.Request, interchange *models.Interchange, channel *models.Channel) error {
+func forwardRequest(ctx context.Context, w http.ResponseWriter, r *http.Request, body []byte, channel *models.Channel) error {
 	// parse our channel URL
 	queryPart := ""
 	if r.URL.RawQuery != "" {
@@ -111,13 +121,16 @@ func forwardRequest(ctx context.Context, w http.ResponseWriter, r *http.Request,
 	}
 
 	// create our new outbound request
-	outRequest, err := http.NewRequestWithContext(ctx, r.Method, outURL.String(), bytes.NewReader([]byte(r.PostForm.Encode())))
+	outRequest, err := http.NewRequestWithContext(ctx, r.Method, outURL.String(), bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
 
-	// set any headers
-	outRequest.Header = r.Header
+	copyHeaders(outRequest.Header, r.Header)
+
+	// leave compression to our transport, which decompresses responses for us - a client's own Accept-Encoding
+	// would stop it doing so and we'd pass on a compressed body without its Content-Encoding
+	outRequest.Header.Del("Accept-Encoding")
 
 	log := slog.With(
 		"channel_uuid", channel.UUID,
@@ -135,19 +148,52 @@ func forwardRequest(ctx context.Context, w http.ResponseWriter, r *http.Request,
 		log.Error("error fowarding request", "error", err)
 		return err
 	}
+	defer resp.Body.Close()
 
-	log.Info("request forwarded", "status_code", resp.StatusCode)
-
-	// we respond in the same way our downstream server did
-	w.WriteHeader(resp.StatusCode)
-	body, err := io.ReadAll(resp.Body)
+	respBody, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return err
 	}
-	_, err = w.Write(body)
+
+	log.Info("request forwarded", "status_code", resp.StatusCode)
+
+	// we respond in the same way our downstream server did, though the body may since have been decompressed
+	copyHeaders(w.Header(), resp.Header)
+	w.Header().Del("Content-Length")
+	w.Header().Del("Content-Encoding")
+	w.WriteHeader(resp.StatusCode)
+	_, err = w.Write(respBody)
 
 	return err
 }
+
+// hopHeaders are the hop-by-hop headers, which apply to a single connection and so aren't forwarded
+var hopHeaders = []string{
+	"Connection", "Keep-Alive", "Proxy-Authenticate", "Proxy-Authorization", "Proxy-Connection", "Te", "Trailer",
+	"Transfer-Encoding", "Upgrade",
+}
+
+// copyHeaders copies the end-to-end headers in src to dst
+func copyHeaders(dst, src http.Header) {
+	skip := make(map[string]bool, len(hopHeaders))
+	for _, h := range hopHeaders {
+		skip[h] = true
+	}
+	for _, v := range src.Values("Connection") {
+		for h := range strings.SplitSeq(v, ",") {
+			skip[http.CanonicalHeaderKey(strings.TrimSpace(h))] = true
+		}
+	}
+
+	for k, vs := range src {
+		if !skip[k] {
+			dst[k] = append([]string(nil), vs...)
+		}
+	}
+}
+
+// maxBodyBytes matches the limit http.Request.ParseForm applies to form bodies
+const maxBodyBytes = 10 << 20
 
 var client *http.Client
 
