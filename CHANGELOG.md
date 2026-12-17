@@ -1,3 +1,8 @@
+## v26.3.6 (2026-12-17)
+ * Use a GitHub App token for CLA signatures
+ * Pull CI images through mirror.gcr.io
+ * Update dependencies
+
 ## v26.3.5 (2026-11-20)
  * Open database pool with a write connector and a connection max lifetime
 
