@@ -1,3 +1,11 @@
+## v26.3.8 (2026-12-17)
+ * Leave Content-Encoding to the transport when forwarding responses
+ * Delete URN mappings to channels that have moved to another interchange and ignore them when received
+ * Forward request bodies and headers as received and pass on response headers
+ * Fail startup if the server can't listen and return 405 for disallowed methods
+ * Don't panic migrating a database that's ahead of the latest migration
+ * Update gocommon to v1.102.2
+
 ## v26.3.7 (2026-12-17)
  * Limit the permissions of workflow tokens
  * Update gocommon to v1.102.1
