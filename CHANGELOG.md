@@ -1,3 +1,7 @@
+## v26.3.7 (2026-12-17)
+ * Limit the permissions of workflow tokens
+ * Update gocommon to v1.102.1
+
 ## v26.3.6 (2026-12-17)
  * Use a GitHub App token for CLA signatures
  * Pull CI images through mirror.gcr.io
