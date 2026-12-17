@@ -5,12 +5,15 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/nyaruka/clover/v26/models"
 	"github.com/nyaruka/clover/v26/runtime"
 	"github.com/stretchr/testify/assert"
@@ -172,4 +175,58 @@ func TestMapping(t *testing.T) {
 			assert.Equal(t, tc.assertChannelUUID, channel.UUID)
 		}
 	}
+}
+
+type testLogHandler struct {
+	records []slog.Record
+}
+
+func (h *testLogHandler) Enabled(context.Context, slog.Level) bool { return true }
+func (h *testLogHandler) WithAttrs([]slog.Attr) slog.Handler       { return h }
+func (h *testLogHandler) WithGroup(string) slog.Handler            { return h }
+func (h *testLogHandler) Handle(_ context.Context, r slog.Record) error {
+	h.records = append(h.records, r)
+	return nil
+}
+
+func TestRecoverer(t *testing.T) {
+	logs := &testLogHandler{}
+	defer slog.SetDefault(slog.Default())
+	slog.SetDefault(slog.New(logs))
+
+	router := chi.NewRouter()
+	router.Use(recoverer)
+	router.Get("/boom", func(http.ResponseWriter, *http.Request) { panic("boom") })
+
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/boom?x=1", nil))
+
+	assert.Equal(t, http.StatusInternalServerError, w.Code)
+	if assert.Len(t, logs.records, 1) {
+		rec := logs.records[0]
+		assert.Equal(t, slog.LevelError, rec.Level)
+
+		attrs := map[string]any{}
+		rec.Attrs(func(a slog.Attr) bool {
+			attrs[a.Key] = a.Value.Any()
+			return true
+		})
+		assert.Equal(t, "boom", attrs["panic"])
+		assert.Equal(t, "/boom?x=1", attrs["url"])
+		assert.Equal(t, "GET", attrs["method"])
+		assert.Contains(t, attrs["stack"], "TestRecoverer")
+	}
+
+	// upgrade requests get no status written for them
+	req := httptest.NewRequest(http.MethodGet, "/boom", nil)
+	req.Header.Set("Connection", "Upgrade")
+	w = httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+	assert.Equal(t, http.StatusOK, w.Code) // recorder's default, i.e. nothing written
+
+	// aborted handlers are re-panicked for the server to deal with
+	router.Get("/abort", func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) })
+	assert.PanicsWithValue(t, http.ErrAbortHandler, func() {
+		router.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/abort", nil))
+	})
 }

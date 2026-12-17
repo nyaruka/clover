@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"sync"
 	"time"
 
@@ -49,7 +50,7 @@ func NewServer(rt *runtime.Runtime, fs http.FileSystem) *Server {
 	router.Use(middleware.StripSlashes)
 	router.Use(middleware.RequestID)
 	router.Use(middleware.RealIP)
-	router.Use(middleware.Recoverer)
+	router.Use(recoverer)
 	router.Use(middleware.Timeout(30 * time.Second))
 
 	// mount our static files
@@ -125,6 +126,33 @@ func (s *Server) Stop() error {
 
 	slog.Info("clover stopped")
 	return errors.Join(shutdownErr, closeErr)
+}
+
+// recoverer recovers panics in handlers and logs them through slog, so that they reach whatever handler
+// the default logger is configured with rather than only stderr.
+func recoverer(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if rvr := recover(); rvr != nil {
+				if rvr == http.ErrAbortHandler {
+					panic(rvr) // lets the server abort the response quietly
+				}
+
+				slog.Error("panic handling request",
+					"panic", rvr,
+					"stack", string(debug.Stack()),
+					"url", r.URL.String(),
+					"method", r.Method,
+				)
+
+				if r.Header.Get("Connection") != "Upgrade" {
+					w.WriteHeader(http.StatusInternalServerError)
+				}
+			}
+		}()
+
+		next.ServeHTTP(w, r)
+	})
 }
 
 type serverHandlerFunc func(*Server, http.ResponseWriter, *http.Request) error
