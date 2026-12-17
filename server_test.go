@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -191,7 +192,11 @@ func (h *testLogHandler) Handle(_ context.Context, r slog.Record) error {
 
 func TestRecoverer(t *testing.T) {
 	logs := &testLogHandler{}
-	defer slog.SetDefault(slog.Default())
+	defer func(l *slog.Logger, w io.Writer, f int) {
+		slog.SetDefault(l)
+		log.SetOutput(w) // setting a custom default redirects the log package too
+		log.SetFlags(f)
+	}(slog.Default(), log.Writer(), log.Flags())
 	slog.SetDefault(slog.New(logs))
 
 	router := chi.NewRouter()
