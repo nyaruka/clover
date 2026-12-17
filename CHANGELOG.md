@@ -1,3 +1,6 @@
+## v26.3.9 (2026-12-17)
+ * Log recovered handler panics through slog
+
 ## v26.3.8 (2026-12-17)
  * Leave Content-Encoding to the transport when forwarding responses
  * Delete URN mappings to channels that have moved to another interchange and ignore them when received
